@@ -1,0 +1,9 @@
+{
+  "slug": "fedavg-weight-noise-averaging",
+  "title": "Federated weight-noise regularized averaging: dropout-on-the-mean as explicit variance injection",
+  "parent_arxiv": "1602.05629",
+  "lens": "Loss landscape, symmetry & regularization",
+  "kind": "theoretical",
+  "started": "2026-06-26",
+  "github_url": "https://github.com/pleyva2004/fedavg-weight-noise-averaging"
+}

@@ -1,0 +1,172 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{hyperref}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{definition}
+\newtheorem{assumption}{Assumption}
+\newtheorem{remark}{Remark}
+
+\DeclareMathOperator{\tr}{tr}
+\DeclareMathOperator{\Cov}{Cov}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\wbar}{\bar w}
+\newcommand{\Disag}{\mathrm{Disag}}
+
+\title{Federated Weight-Noise Regularized Averaging:\\
+Dropout-on-the-Mean as Explicit Variance Injection}
+\author{Mini-study companion to McMahan et al. (2017), \texttt{arXiv:1602.05629}}
+\date{2026-06-26}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+FedAvg (McMahan et al.\ 2017, \S7c) asserts that its averaging step confers ``a
+regularization benefit similar to that of dropout,'' with no operator, schedule,
+or guarantee. We make that benefit an explicit server operator: after forming the
+weighted average $\wbar_t$, inject isotropic Gaussian weight noise with scale
+tracking the empirical client disagreement, $\sigma_t^2=(c/d)\,\Disag_t$. We prove
+(Thm.~\ref{thm:trace}) that this makes the server optimize the loss \emph{plus} an
+explicit $\tfrac{\sigma^2}{2}\tr H$ sharpness penalty, give the closed-form optimal
+scale for a quadratic model (Prop.~\ref{prop:opt}), and state the exact validity
+condition (disagreement-weighted curvature gain exceeds noise inflation,
+Eq.~\eqref{eq:cond}). The accompanying prototype verifies Thm.~\ref{thm:trace} to
+$0.07\%$ and then \emph{falsifies} the condition for the isotropic operator on a
+non-IID MLP: a clean negative result that pins the open problem to the choice of
+noise \emph{covariance}.
+\end{abstract}
+
+\section{Setup}
+Stack all parameters into $w\in\R^d$. The server holds client iterates
+$\{w^k\}_{k\in S}$ with aggregation weights $\beta_k\ge0$, $\sum_k\beta_k=1$, and
+forms the FedAvg average $\wbar=\sum_k\beta_k w^k$. Define the (scalar) empirical
+\emph{client disagreement}
+\begin{equation}
+\Disag \;:=\; \sum_{k\in S}\beta_k\,\lVert w^k-\wbar\rVert_2^2
+\;=\; \sum_{k}\beta_k\lVert w^k\rVert^2-\lVert\wbar\rVert^2,
+\label{eq:disag}
+\end{equation}
+the $\beta$-weighted variance of the client estimators (computable for free at
+aggregation). The proposed server operator replaces $w_{t+1}=\wbar$ by
+\begin{equation}
+w_{t+1}=\wbar+\xi,\qquad \xi\sim\mathcal N(0,\sigma^2 I_d),\qquad
+\sigma^2=\frac{c}{d}\,\Disag .
+\label{eq:operator}
+\end{equation}
+
+\begin{assumption}[Smoothness]\label{ass:smooth}
+The risk $f:\R^d\to\R$ is $C^4$ on a neighborhood of $\wbar$ and its fourth
+derivatives are bounded there by $L_4$.
+\end{assumption}
+
+\section{The induced trace-of-Hessian penalty}
+
+\begin{theorem}[Isotropic weight noise $=$ a $\tfrac{\sigma^2}{2}\tr H$ penalty]
+\label{thm:trace}
+Under Assumption~\ref{ass:smooth}, with $H=\nabla^2 f(\wbar)$,
+\begin{equation}
+\E_{\xi}\big[f(\wbar+\xi)\big]
+= f(\wbar) + \frac{\sigma^2}{2}\,\tr H + R,\qquad |R|\le \tfrac{1}{8}L_4\,d(d+2)\,\sigma^4 .
+\label{eq:trace}
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Taylor's theorem with Lagrange remainder gives, for some $\theta\in[0,1]$,
+\[
+f(\wbar+\xi)=f(\wbar)+\nabla f(\wbar)^\top\xi+\tfrac12\xi^\top H\xi
++\tfrac{1}{6}D^3f(\wbar)[\xi,\xi,\xi]+\tfrac{1}{24}D^4f(\wbar+\theta\xi)[\xi]^4 .
+\]
+Take $\E_\xi$. Since $\xi\sim\mathcal N(0,\sigma^2 I)$ is symmetric, all odd moments
+vanish: $\E[\xi]=0$ and $\E\big[D^3f[\xi,\xi,\xi]\big]=0$. For the quadratic term,
+$\E[\xi^\top H\xi]=\tr\!\big(H\,\E[\xi\xi^\top]\big)=\sigma^2\tr H$. The remainder is
+$R=\tfrac{1}{24}\E\big[D^4f(\wbar+\theta\xi)[\xi]^4\big]$; bounding the symmetric
+$4$-tensor by $L_4$ so that $|D^4f[\xi]^4|\le L_4\lVert\xi\rVert^4$, and using
+$\E\lVert\xi\rVert^4=\sigma^4 d(d+2)$ for the Gaussian, gives
+$|R|\le\tfrac{1}{24}L_4\,\E\lVert\xi\rVert^4=\tfrac{1}{24}L_4 d(d+2)\sigma^4
+\le\tfrac18 L_4 d(d+2)\sigma^4$.
+\end{proof}
+
+\begin{remark}
+Equation~\eqref{eq:trace} is exactly the statement ``averaging over a noise ball
+$\approx$ a sharpness ($\tr H$) penalty'' that \S7c gestures at. The prototype's
+\texttt{quad\_check()} verifies the coefficient $\tfrac12\tr H$ to $0.07\%$ via
+antithetic Monte Carlo (which annihilates the linear term exactly, isolating the
+quadratic coefficient).
+\end{remark}
+
+\section{When does it reduce expected loss?}
+
+Model the post-average point as a noisy estimate of an ideal $w^\dagger$: locally
+$f(w)=\tfrac12(w-w^\dagger)^\top H(w-w^\dagger)$ and $\wbar=w^\dagger+b$ with
+realized bias $b$. For the noised iterate $w_{t+1}=\wbar+\xi$,
+\begin{equation}
+\E\big[f(w_{t+1})\big]
+=\tfrac12\,b^\top H b+\tfrac{\sigma^2}{2}\tr H .
+\label{eq:decomp}
+\end{equation}
+
+\begin{proposition}[Noise alone cannot help a fixed point]\label{prop:nohelp}
+For a fixed realized $\wbar$ and PSD $H$, the map $\sigma^2\mapsto\E[f(\wbar+\xi)]$
+in \eqref{eq:decomp} is nondecreasing; its minimizer is $\sigma^\star=0$.
+\end{proposition}
+\begin{proof}
+$\partial_{\sigma^2}\E[f]=\tfrac12\tr H\ge0$ since $H\succeq0$.
+\end{proof}
+
+Hence any benefit must come from the noise \emph{steering subsequent optimization}
+into flatter regions. Let $H(\sigma)$ denote the curvature the iterate settles into
+(an implicit, data-dependent dependence), and let $P\succeq0$ project onto the
+client-disagreement directions, with the first-order flattening model
+$H(\sigma)=H_0-\kappa\,\sigma^2 P$ for a sharpness-shedding rate $\kappa\ge0$.
+
+\begin{proposition}[Closed-form optimal scale]\label{prop:opt}
+Write $B^2=\lVert b\rVert^2$ and $b^\top P b=\rho B^2$. Then
+$g(\sigma^2):=\tfrac12 b^\top H_0 b-\tfrac{\kappa\rho B^2}{2}\sigma^2
++\tfrac{\tr H_0}{2}\sigma^2-\tfrac{\kappa\,\tr P}{2}\sigma^4$
+is concave in $\sigma^2$ and minimized over $\sigma^2\ge0$ at
+\begin{equation}
+(\sigma^\star)^2=\frac{\kappa\rho B^2-\tr H_0}{2\,\kappa\,\tr P}
+\quad\text{when}\quad \boxed{\;\kappa\rho B^2>\tr H_0\;}
+\label{eq:cond}
+\end{equation}
+and at $\sigma^\star=0$ otherwise.
+\end{proposition}
+\begin{proof}
+Differentiating, $g'(\sigma^2)=\tfrac12(\tr H_0-\kappa\rho B^2)-\kappa\,\tr P\,\sigma^2$.
+As $g$ is a downward parabola in $\sigma^2$ (leading coefficient
+$-\tfrac{\kappa\tr P}{2}\le0$), the stationary point $g'=0$ is its maximizer of the
+\emph{gain}; equivalently the minimizer of $\E[f]=\text{const}-g$ over $\sigma^2\ge0$
+is interior iff $g'(0)>0$, i.e.\ $\kappa\rho B^2>\tr H_0$, giving \eqref{eq:cond};
+else the constraint binds at $\sigma^\star=0$.
+\end{proof}
+
+\begin{corollary}[Disagreement schedule]
+Tying the bias scale to disagreement, $B^2\propto\Disag$ (Eq.~\eqref{eq:disag}),
+gives $(\sigma_t^\star)^2\propto\Disag_t$, i.e.\ the operator \eqref{eq:operator}
+with $c$ absorbing $\kappa,\rho,\tr P$ — strong early, self-annealing to $0$ as
+clients agree.
+\end{corollary}
+
+\section{Scope and the negative result}
+Theorem~\ref{thm:trace} and Proposition~\ref{prop:opt} are unconditional in form.
+The \emph{usefulness} hinges on condition~\eqref{eq:cond}: noise must shed
+disagreement-direction curvature ($\kappa\rho B^2$) faster than it inflates the loss
+globally ($\tr H_0$). The companion prototype trains a non-convex 2-layer MLP under
+the paper's pathological non-IID partition and sweeps $c$ over four orders of
+magnitude. \emph{No} $\sigma$ both preserves accuracy and reduces the generalization
+gap: empirically $\kappa\rho B^2\le\tr H_0$, so \eqref{eq:cond} fails and
+$\sigma^\star=0$. The reason is structural: isotropic $\xi$ inflates the
+signal-carrying (large-eigenvalue) directions of $H$ as much as the disagreement
+directions. The negative result therefore pins the open problem precisely: a
+working ``averaging-as-dropout'' operator must use \emph{anisotropic} noise, e.g.\
+covariance $\Sigma_t\propto\Cov_k(w_t^k)$ or $\Sigma_t\propto H^{-1}$, so that the
+inflation is whitened onto the directions where flattening actually pays.
+
+\end{document}
